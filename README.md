@@ -403,11 +403,13 @@ To configure the starter app to use MS SQL Server, instead of the default H2, up
 ```yaml
 spring:
   datasource:
-    url: 'jdbc:sqlserver://<server>:<port>;databaseName=<databasename>'
+    url: 'jdbc:sqlserver://<server>:<port>;databaseName=<databasename>;sendStringParametersAsUnicode=false'
     username: admin
     password: admin
     driverClassName: com.microsoft.sqlserver.jdbc.SQLServerDriver
 ```
+
+Always include `sendStringParametersAsUnicode=false` in the connection URL. The HAPI FHIR schema uses plain `VARCHAR` columns, but the Microsoft SQL Server JDBC driver sends string parameters as Unicode (`NVARCHAR`) by default. The resulting implicit `NVARCHAR`-to-`VARCHAR` conversions prevent SQL Server from using indexes on those columns and can severely degrade query performance (see [Microsoft JDBC driver documentation](https://learn.microsoft.com/en-us/sql/connect/jdbc/setting-the-connection-properties) for details).
 
 Also, make sure you are not setting the Hibernate dialect explicitly, in other words, remove any lines similar to:
 
@@ -483,6 +485,34 @@ If you would like it to be hosted at e.g. hapi-fhir-jpaserver, e.g. http://local
           fhir_version: R4
 ```
 
+## Running behind a reverse proxy
+
+When the starter is exposed through a reverse proxy or load balancer, configure the public FHIR base URL that clients
+should see in generated links, Bundle entries, and the web tester.
+
+For a stable public URL, set `hapi.fhir.server_address` to the externally reachable FHIR endpoint:
+
+```yaml
+hapi:
+  fhir:
+    server_address: https://fhir.example.com/fhir
+    tester:
+      home:
+        server_address: https://fhir.example.com/fhir
+```
+
+If your proxy forwards the original request host and scheme, enable the Apache proxy address strategy instead:
+
+```yaml
+hapi:
+  fhir:
+    use_apache_address_strategy: true
+    use_apache_address_strategy_https: true
+```
+
+Ensure the proxy sends the usual forwarded headers, such as `X-Forwarded-Host`, `X-Forwarded-Proto`, and
+`X-Forwarded-Prefix` when the server is mounted below a path prefix.
+
 
 ## Deploy with docker compose
 
@@ -513,7 +543,7 @@ jpa:
 
 ## Docker Health Check
 
-The distroless Docker image includes a built-in health check that verifies the FHIR server is operational by calling the `/fhir/metadata` endpoint and confirming a valid `CapabilityStatement` is returned. It uses a standalone Java class with no external dependencies, making it compatible with the distroless base image which has no shell or utilities like `curl`.
+The distroless Docker image includes a built-in health check that probes the Spring Boot Actuator `/actuator/health` endpoint and exits `0` on HTTP 200, `1` otherwise. It is a standalone Java class with no external dependencies, so it works on the distroless base image which has no shell or `curl`.
 
 To run the health check inside a running container:
 
@@ -521,8 +551,17 @@ To run the health check inside a running container:
 docker exec hapi-fhir-jpaserver-start java -cp /app HealthCheck
 ```
 
-An exit code of `0` indicates the server is healthy. An exit code of `1` indicates a failure, with diagnostic details written to stderr.
+The probe URL is built from the following environment variables (matching Spring Boot defaults), so the same check works for custom ports and context paths without code changes:
 
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `SERVER_PORT` | `8080` | Main server port. |
+| `SERVER_SERVLET_CONTEXT_PATH` | _(empty)_ | Applied only when management shares the server port. |
+| `MANAGEMENT_SERVER_PORT` | `SERVER_PORT` | Set to expose actuator on its own port. |
+| `MANAGEMENT_SERVER_BASE_PATH` | _(empty)_ | Applied only when management uses its own port. |
+| `MANAGEMENT_ENDPOINTS_WEB_BASE_PATH` | `/actuator` | Path of the actuator endpoints. |
+
+Make sure the actuator health endpoint is exposed (e.g. `management.endpoints.web.exposure.include=health`).
 To enable periodic health checks, uncomment the `healthcheck` block in `docker-compose.yml`.
 
 ## Running hapi-fhir-jpaserver directly from IntelliJ as Spring Boot
@@ -584,18 +623,28 @@ Set `hapi.fhir.mdm_enabled=true` in the [application.yaml](https://github.com/ha
 
 ## Using Elasticsearch
 
-By default, the server will use embedded lucene indexes for terminology and fulltext indexing purposes. You can switch this to using lucene by editing the properties in [application.yaml](https://github.com/hapifhir/hapi-fhir-jpaserver-starter/blob/master/src/main/resources/application.yaml)
+By default, the server will use embedded Lucene indexes for terminology and fulltext indexing purposes. You can switch this to Elasticsearch by editing the properties in [application.yaml](https://github.com/hapifhir/hapi-fhir-jpaserver-starter/blob/master/src/main/resources/application.yaml)
 
 For example:
 
-```properties
-elasticsearch.enabled=true
-elasticsearch.rest_url=localhost:9200
-elasticsearch.username=SomeUsername
-elasticsearch.password=SomePassword
-elasticsearch.protocol=http
-elasticsearch.required_index_status=YELLOW
-elasticsearch.schema_management_strategy=CREATE
+```yaml
+spring:
+  elasticsearch:
+    uris: http://localhost:9200
+    username: SomeUsername
+    password: SomePassword
+  jpa:
+    properties:
+      hibernate:
+        search:
+          enabled: true
+          backend:
+            type: elasticsearch
+            protocol: http
+            schema_management:
+              minimal_required_status: YELLOW
+          schema_management:
+            strategy: CREATE
 ```
 
 ## Enabling LastN
@@ -674,4 +723,8 @@ You can configure the agent using environment variables or Java system propertie
 
 ## Enable MCP
 
-MCP capabilities can be enabled by setting the `spring.ai.mcp.server.enabled` to `true`. This will enable the MCP server and expose the MCP endpoints. The MCP endpoint is currently hardcoded to `/mcp/message` and can be tried out by running e.g. `npx @modelcontextprotocol/inspector` and connect to http://localhost:8080/mcp/message using Streamable HTTP. Spring AI MCP Server Auto Configuration is currently not supported.
+MCP capabilities can be enabled by setting the `spring.ai.mcp.server.enabled` to `true`. This will enable the MCP server and expose the MCP endpoints. The default MCP endpoint is `/mcp/messages` and can be tried out by running e.g. `npx @modelcontextprotocol/inspector` and connecting to http://localhost:8080/mcp/messages using Streamable HTTP. Spring AI MCP Server Auto Configuration is currently not supported.
+
+Always set `spring.ai.mcp.server.enabled` explicitly, to `true` or `false`, including in a configuration file that replaces `application.yaml` via `spring.config.location`. If the property is missing, Spring AI's own MCP auto-configuration still runs, while the starter's MCP endpoint stays off.
+
+The starter registers its MCP tools itself, so `application.yaml` disables Spring AI's scan for annotated tool methods (`spring.ai.mcp.server.annotation-scanner.enabled: false`). Set it to `true` if you add your own `@McpTool` beans.

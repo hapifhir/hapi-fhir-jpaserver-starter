@@ -13,24 +13,27 @@ server:
 management:
   # Actuator endpoints: only /actuator/health exposed by default
   endpoints:
-    enabled-by-default: false
+    access:
+      default: none
     web:
       exposure:
         include: "health"  # or "info,health,prometheus,metrics" or "*" for all
   endpoint:
     info:
-      enabled: true
+      access: read_only
     metrics:
-      enabled: true
+      access: read_only
     health:
-      enabled: true
+      access: read_only
       probes:
         enabled: true
       group:
         liveness:
-          include: [ "livenessState", "readinessState" ]
+          include: [ "livenessState" ]
+        readiness:
+          include: [ "readinessState" ]
     prometheus:
-      enabled: true
+      access: read_only
   prometheus:
     metrics:
       export:
@@ -83,6 +86,10 @@ spring:
         enabled: true
         streamable-http:
           mcp-endpoint: /mcp/messages
+        # The starter registers its MCP tools itself. Spring AI's scan for annotated tool methods (@McpTool) finds
+        # nothing and only logs warnings at startup. Enable it if you add your own annotated beans.
+        annotation-scanner:
+          enabled: false
 
 
   # -------------------------------------------------------------------------------
@@ -94,8 +101,12 @@ spring:
     banner-mode: off
 
   autoconfigure:
-    # This exclude is only needed for setups not using Elasticsearch where the elasticsearch sniff is not needed.
-    exclude: org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchRestClientAutoConfiguration
+    # Stops Spring Boot from creating its own Elasticsearch client (Rest5Client) and a health indicator for it.
+    # Without Elasticsearch, that indicator reports /actuator/health as DOWN (it connects to http://localhost:9200).
+    # When spring.elasticsearch is configured (e.g. the elastic profile), ElasticsearchConfig builds the client
+    # instead; Boot's client bean would clash with it by name (elasticsearchRestClient) and startup would fail.
+    # Keep this exclude in every profile.
+    exclude: org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchRestClientAutoConfiguration
 
   flyway:
     enabled: false
@@ -316,6 +327,7 @@ hapi:
     # fhirpath_interceptor_enabled: false
     # filter_search_enabled: true
     # graphql_enabled: true
+    # allow_database_validation_override: false
 
     # Thread pool configuration for maintenance operations
     # Defaults to Runtime.getRuntime().availableProcessors() if not specified
@@ -476,6 +488,11 @@ hapi:
     #   websocket_enabled: false
     #   polling_interval_ms: 5000
     #   immediately_queued: false
+    #   # Enables subscriptions created in the DEFAULT partition and marked with the
+    #   # cross-partition extension to match resources from all partitions.
+    #   # Requires the Subscription resource to include:
+    #   # https://smilecdr.com/fhir/ns/StructureDefinition/subscription-cross-partition
+    #   cross_partition_enabled: false
     #   email:
     #     from: some@test.com
     #     host: google.com
@@ -501,3 +518,24 @@ hapi:
         server_address: 'http://localhost:8080/fhir'
         refuse_to_fetch_third_party_urls: false
         fhir_version: R4
+
+    # -------------------------------------------------------------------------------
+    # T. Outbound HTTP client (RestfulClientFactory)
+    # -------------------------------------------------------------------------------
+    # These settings are applied once at startup to FhirContext.getRestfulClientFactory()
+    # and govern every outbound FHIR HTTP call the server makes on its own behalf:
+    #   - Remote terminology validation  (hapi.fhir.remote_terminology_service_*)
+    #   - IG / package registry fetches  (hapi.fhir.implementationGuides)
+    #   - Web tester UI (HomeRequest)
+    #   - Any custom interceptor/provider calling fhirContext.newRestfulGenericClient()
+    #
+    # All values below show the defaults (matching IRestfulClientFactory constants).
+    # Uncomment and adjust for slow or remote upstream services.
+    #
+    # client:
+    #   socket_timeout: 10000             # ms — max idle time waiting for data on an open socket
+    #   connect_timeout: 10000            # ms — max time to establish a TCP connection
+    #   connection_request_timeout: 10000 # ms — max time waiting for a connection from the pool
+    #   connection_ttl: 5000              # ms — time-to-live for pooled persistent connections
+    #   pool_max_total: 20                # total connections across all routes
+    #   pool_max_per_route: 20            # connections per target host

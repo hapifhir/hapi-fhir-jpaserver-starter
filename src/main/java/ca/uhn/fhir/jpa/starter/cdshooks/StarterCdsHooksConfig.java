@@ -1,8 +1,10 @@
 package ca.uhn.fhir.jpa.starter.cdshooks;
 
+import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.jpa.starter.cr.*;
 import ca.uhn.hapi.fhir.cdshooks.api.ICdsHooksDaoAuthorizationSvc;
 import ca.uhn.hapi.fhir.cdshooks.config.CdsHooksConfig;
+import ca.uhn.hapi.fhir.cdshooks.module.CdsHooksObjectMapperFactory;
 import ca.uhn.hapi.fhir.cdshooks.svc.CdsHooksContextBooter;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.opencds.cqf.fhir.cr.hapi.cdshooks.CdsCrSettings;
@@ -14,6 +16,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration
 @Conditional({CdsHooksConfigCondition.class, CrConfigCondition.class})
@@ -25,6 +28,13 @@ public class StarterCdsHooksConfig {
 		CdsCrSettings settings = CdsCrSettings.getDefault();
 		settings.setClientIdHeaderName(cdsHooksProperties.getClientIdHeaderName());
 		return settings;
+	}
+
+	// HAPI 9.0.0's CdsHooksConfig declares this bean as ObjectMapper, but its consumers inject JsonMapper,
+	// so it only resolves in tests (via TestCdsHooksConfig). Redeclare it with the JsonMapper type.
+	@Bean(name = CdsHooksConfig.CDS_HOOKS_OBJECT_MAPPER_FACTORY)
+	public JsonMapper cdsHooksObjectMapper(FhirContext theFhirContext) {
+		return (JsonMapper) new CdsHooksObjectMapperFactory(theFhirContext).newMapper();
 	}
 
 	@Bean
