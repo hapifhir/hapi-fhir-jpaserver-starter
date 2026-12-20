@@ -35,6 +35,8 @@ docker pull hapiproject/hapi:latest
 docker run -p 8080:8080 hapiproject/hapi:latest
 ```
 
+**Podman (RHEL, Fedora, CentOS Stream):** use the fully qualified image name, for example `podman run -p 8080:8080 docker.io/hapiproject/hapi:latest`. With the default `short-name-mode = "enforcing"`, a short name such as `hapiproject/hapi` cannot be resolved without an interactive prompt, so scripts and CI jobs fail with `short-name resolution enforced but cannot prompt without a TTY`.
+
 This will run the docker image with the default configuration, mapping port 8080 from the container to port 8080 in the host. Once running, you can access `http://localhost:8080/` in the browser to access the HAPI FHIR server's UI or use `http://localhost:8080/fhir/` as the base URL for your REST requests.
 
 If you change the mapped port, you need to change the configuration used by HAPI to have the correct `hapi.fhir.tester` property/value.
