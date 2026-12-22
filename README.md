@@ -566,6 +566,8 @@ The probe URL is built from the following environment variables (matching Spring
 Make sure the actuator health endpoint is exposed (e.g. `management.endpoints.web.exposure.include=health`).
 To enable periodic health checks, uncomment the `healthcheck` block in `docker-compose.yml`.
 
+When you configure the check yourself (`docker run --health-cmd`, `podman run --health-cmd`, or a Podman Quadlet `HealthCmd=`), use the exec (JSON array) form, for example `--health-cmd '["java","-cp","/app","HealthCheck"]'`. The plain string form `java -cp /app HealthCheck` is run through `/bin/sh -c`, which the distroless image does not have, so the container stays `unhealthy` (and a Quadlet unit with `Notify=healthy` never finishes starting). The `docker-compose.yml` block already uses the exec form (`["CMD", ...]`).
+
 ## Running hapi-fhir-jpaserver directly from IntelliJ as Spring Boot
 Make sure you run with the maven profile called ```boot``` and NOT also ```jetty```. Then you are ready to press debug the project directly without any extra Application Servers.
 
