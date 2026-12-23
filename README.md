@@ -155,7 +155,7 @@ services:
 
 
   db:
-    image: postgres
+    image: postgres:16-alpine
     restart: always
     environment:
       POSTGRES_PASSWORD: admin
@@ -206,7 +206,7 @@ services:
       - db
 
   db:
-    image: postgres
+    image: postgres:16-alpine
     restart: always
     environment:
       POSTGRES_PASSWORD: admin
