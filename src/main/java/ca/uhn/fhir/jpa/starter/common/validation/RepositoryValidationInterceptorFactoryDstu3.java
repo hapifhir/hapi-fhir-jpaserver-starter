@@ -8,7 +8,7 @@ import ca.uhn.fhir.jpa.interceptor.validation.RepositoryValidatingInterceptor;
 import ca.uhn.fhir.jpa.interceptor.validation.RepositoryValidatingRuleBuilder;
 import ca.uhn.fhir.jpa.searchparam.SearchParameterMap;
 import ca.uhn.fhir.jpa.starter.annotations.OnDSTU3Condition;
-import ca.uhn.fhir.rest.api.server.IBundleProvider;
+import ca.uhn.fhir.rest.api.server.SystemRequestDetails;
 import ca.uhn.fhir.rest.param.TokenParam;
 import org.hl7.fhir.dstu3.model.StructureDefinition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -35,7 +35,7 @@ public class RepositoryValidationInterceptorFactoryDstu3 implements IRepositoryV
 
 	private final FhirContext fhirContext;
 	private final RepositoryValidatingRuleBuilder repositoryValidatingRuleBuilder;
-	private final IFhirResourceDao structureDefinitionResourceProvider;
+	private final IFhirResourceDao<StructureDefinition> structureDefinitionResourceProvider;
 
 	public RepositoryValidationInterceptorFactoryDstu3(
 			RepositoryValidatingRuleBuilder repositoryValidatingRuleBuilder, DaoRegistry daoRegistry) {
@@ -46,12 +46,14 @@ public class RepositoryValidationInterceptorFactoryDstu3 implements IRepositoryV
 
 	public RepositoryValidatingInterceptor buildUsingStoredStructureDefinitions() {
 
-		IBundleProvider results = structureDefinitionResourceProvider.search(new SearchParameterMap()
-				.setLoadSynchronous(true)
-				.add(StructureDefinition.SP_KIND, new TokenParam("resource")));
-		Map<String, List<StructureDefinition>> structureDefinitions = results.getResources(0, results.size()).stream()
-				.map(StructureDefinition.class::cast)
-				.collect(Collectors.groupingBy(StructureDefinition::getType));
+		// Without an explicit limit the search stops at max_page_size, and every profile is needed here
+		List<StructureDefinition> results = structureDefinitionResourceProvider.searchForResources(
+				new SearchParameterMap()
+						.setLoadSynchronousUpTo(Integer.MAX_VALUE / 2)
+						.add(StructureDefinition.SP_KIND, new TokenParam("resource")),
+				new SystemRequestDetails());
+		Map<String, List<StructureDefinition>> structureDefinitions =
+				results.stream().collect(Collectors.groupingBy(StructureDefinition::getType));
 
 		structureDefinitions.forEach((key, value) -> {
 			String[] urls = value.stream().map(StructureDefinition::getUrl).toArray(String[]::new);
