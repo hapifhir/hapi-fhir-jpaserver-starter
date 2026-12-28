@@ -212,7 +212,7 @@ public class FhirServerConfigCommon {
 		}
 
 		Integer maxFetchSize = appProperties.getMax_page_size();
-		jpaStorageSettings.setFetchSizeDefaultMaximum(maxFetchSize);
+		jpaStorageSettings.setFetchSizeDefaultMaximum(Math.min(maxFetchSize, Integer.MAX_VALUE / 2));
 		ourLog.info(
 				"Server configured to have a maximum fetch size of {}",
 				maxFetchSize == Integer.MAX_VALUE ? "'unlimited'" : maxFetchSize);
