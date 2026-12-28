@@ -19,6 +19,8 @@
         <awaitility.version>4.3.0</awaitility.version>
         <micrometer.version>1.16.8</micrometer.version>
         <commons.logging.version>1.3.5</commons.logging.version>
+        <!-- Overrides the version of the hapi-fhir parent (11.0.22) for the Tomcat security fixes -->
+        <tomcat_embed_version>11.0.30</tomcat_embed_version>
     </properties>
 
     <!-- one-liner to take you to the cloud with settings form the application.yaml file: -->
